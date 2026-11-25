@@ -2,6 +2,9 @@
 #include <DHT.h>
 #include <LittleFS.h>
 
+//test satırı
+volatile uint32_t rxEdgeCount = 0;
+
 constexpr int waterSensorPin = 34;
 constexpr int dhtPin = 27;
 
@@ -130,6 +133,26 @@ void handleSerialCommand() {
   String command = Serial.readStringUntil('\n');
   command.trim();
 
+  //alttaki test bloğu
+  if (command == "SYNC") {
+  const uint8_t syncRequest[] = {0x30, 0x20};
+  Serial2.write(syncRequest, sizeof(syncRequest));
+  return;
+  }
+
+  //alttaki blok test bloğu
+  if (command == "EDGES") {
+  Serial.printf("RX2 edges: %lu\n", static_cast<unsigned long>(rxEdgeCount));
+  return;
+  }
+
+  //alttaki blok test bloğu RX2 receiveliyor mu testi
+  if (command == "TEST") {
+  Serial.println("TEST komutu alindi");
+  Serial2.println("RX2_TEST_OK");
+  return;
+  }
+
   if (command == "DUMP") {
     dumpLog();
   } else if (command == "INIT" && !fsMounted) {
@@ -162,8 +185,19 @@ size_t formatMeasurementPacket(char *packet, size_t capacity,
   return static_cast<size_t>(length);
 }
 
+//test bloğu alttaki
+void IRAM_ATTR countRxEdge() {
+  ++rxEdgeCount;
+}
+
 void setup() {
   Serial.begin(115200);
+  //16 is RX2 pin, 17 is TX2 pin on ESP32
+  Serial2.begin(57600, SERIAL_8N1, 16, 17);
+
+  //test satırı alttaki
+  attachInterrupt(digitalPinToInterrupt(16), countRxEdge, CHANGE);
+
   Serial.setTimeout(100);
   dht.begin();
 
@@ -173,6 +207,10 @@ void setup() {
 
 void loop() {
   handleSerialCommand();
+
+  while (Serial2.available() > 0) {
+  Serial.printf("[RX2] 0x%02X\n", static_cast<unsigned>(Serial2.read()));
+  }
 
   const unsigned long now = millis();
 
