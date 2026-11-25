@@ -2,11 +2,10 @@
 #include <DHT.h>
 #include <LittleFS.h>
 
-//test satırı
-volatile uint32_t rxEdgeCount = 0;
-
 constexpr int waterSensorPin = 34;
 constexpr int dhtPin = 27;
+constexpr int radioRxPin = 16;
+constexpr int radioTxPin = 17;
 
 constexpr unsigned long nodeId = 1;
 constexpr unsigned long waterIntervalMs = 500;
@@ -56,14 +55,13 @@ bool prepareLog() {
     return appendToLog(csvHeader, sizeof(csvHeader) - 1);
   }
 
-  // Avoid joining a new measurement to an incomplete previous row.
+  // Avoid appending a measurement to an incomplete previous row.
   if (!file.seek(fileSize - 1) || file.read() != '\n' || !file.seek(0)) {
     Serial.println("ERROR: CSV tail is incomplete. Use DUMP to inspect it.");
     file.close();
     return false;
   }
 
-  // Recover this node's last saved sequence after a restart.
   while (file.available()) {
     const String line = file.readStringUntil('\n');
     unsigned long savedNode = 0;
@@ -119,6 +117,7 @@ void dumpLog() {
     if (count == 0) {
       break;
     }
+
     Serial.write(buffer, count);
   }
 
@@ -132,26 +131,6 @@ void handleSerialCommand() {
 
   String command = Serial.readStringUntil('\n');
   command.trim();
-
-  //alttaki test bloğu
-  if (command == "SYNC") {
-  const uint8_t syncRequest[] = {0x30, 0x20};
-  Serial2.write(syncRequest, sizeof(syncRequest));
-  return;
-  }
-
-  //alttaki blok test bloğu
-  if (command == "EDGES") {
-  Serial.printf("RX2 edges: %lu\n", static_cast<unsigned long>(rxEdgeCount));
-  return;
-  }
-
-  //alttaki blok test bloğu RX2 receiveliyor mu testi
-  if (command == "TEST") {
-  Serial.println("TEST komutu alindi");
-  Serial2.println("RX2_TEST_OK");
-  return;
-  }
 
   if (command == "DUMP") {
     dumpLog();
@@ -177,7 +156,6 @@ size_t formatMeasurementPacket(char *packet, size_t capacity,
                       temperature, humidity);
   }
 
-  // snprintf reports the required length even if it truncates the text.
   if (length <= 0 || static_cast<size_t>(length) >= capacity) {
     return 0;
   }
@@ -185,31 +163,22 @@ size_t formatMeasurementPacket(char *packet, size_t capacity,
   return static_cast<size_t>(length);
 }
 
-//test bloğu alttaki
-void IRAM_ATTR countRxEdge() {
-  ++rxEdgeCount;
-}
-
 void setup() {
   Serial.begin(115200);
-  //16 is RX2 pin, 17 is TX2 pin on ESP32
-  Serial2.begin(57600, SERIAL_8N1, 16, 17);
-
-  //test satırı alttaki
-  attachInterrupt(digitalPinToInterrupt(16), countRxEdge, CHANGE);
-
   Serial.setTimeout(100);
-  dht.begin();
 
-  // Normal boot preserves the existing filesystem.
+  Serial2.begin(57600, SERIAL_8N1, radioRxPin, radioTxPin);
+
+  dht.begin();
   startLogging(false);
 }
 
 void loop() {
   handleSerialCommand();
 
+  // Forward the red board's text responses to the USB Serial Monitor.
   while (Serial2.available() > 0) {
-  Serial.printf("[RX2] 0x%02X\n", static_cast<unsigned>(Serial2.read()));
+    Serial.write(static_cast<uint8_t>(Serial2.read()));
   }
 
   const unsigned long now = millis();
@@ -229,7 +198,6 @@ void loop() {
   const float temperature = dht.readTemperature();
   const unsigned long nextSequence = lastSequence + 1;
 
-  // One extra byte holds the C string terminator during formatting.
   char packet[maxPacketBytes + 1];
   const size_t packetBytes = formatMeasurementPacket(
       packet, sizeof(packet), nextSequence, now,
@@ -240,7 +208,7 @@ void loop() {
     return;
   }
 
-  // In the CSV file each payload is followed by one newline.
+  // The newline terminates the CSV row and frames the UART message.
   packet[packetBytes] = '\n';
 
   if (!appendToLog(packet, packetBytes + 1)) {
@@ -254,4 +222,6 @@ void loop() {
   Serial.printf("Paket (%u bayt): ", static_cast<unsigned>(packetBytes));
   Serial.write(reinterpret_cast<const uint8_t *>(packet), packetBytes);
   Serial.println();
+
+  Serial2.write(reinterpret_cast<const uint8_t *>(packet), packetBytes + 1);
 }
