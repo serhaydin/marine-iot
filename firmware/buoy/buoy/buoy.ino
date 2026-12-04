@@ -1,9 +1,13 @@
 #include <Arduino.h>
 #include <DHT.h>
 #include <LittleFS.h>
+#include <OneWire.h>
+#include <DallasTemperature.h>
 
 constexpr int waterSensorPin = 34;
 constexpr int dhtPin = 27;
+constexpr int waterTemperaturePin = 25;
+constexpr int tdsPin = 35;
 constexpr int radioRxPin = 16;
 constexpr int radioTxPin = 17;
 
@@ -17,6 +21,9 @@ constexpr char csvHeader[] =
     "node_id,seq,elapsed_ms,water_adc,temperature_c,humidity_pct\n";
 
 DHT dht(dhtPin, DHT11);
+OneWire waterTemperatureBus(waterTemperaturePin);
+DallasTemperature waterTemperatureSensor(&waterTemperatureBus);
+unsigned long lastNewSensorReadMs = 0;
 
 unsigned long lastWaterReadMs = 0;
 unsigned long lastRecordMs = 0;
@@ -171,6 +178,12 @@ void setup() {
 
   dht.begin();
   startLogging(false);
+  waterTemperatureSensor.begin();
+  waterTemperatureSensor.setWaitForConversion(false);
+  analogSetPinAttenuation(tdsPin, ADC_11db);
+
+  waterTemperatureSensor.requestTemperatures();
+  lastNewSensorReadMs = millis();
 }
 
 void loop() {
@@ -182,6 +195,23 @@ void loop() {
   }
 
   const unsigned long now = millis();
+
+  if (now - lastNewSensorReadMs >= recordIntervalMs) {
+    const float waterTemperature = waterTemperatureSensor.getTempCByIndex(0);
+    const uint32_t tdsMillivolts = analogReadMilliVolts(tdsPin);
+
+    waterTemperatureSensor.requestTemperatures();
+    lastNewSensorReadMs = millis();
+
+    if (waterTemperature == DEVICE_DISCONNECTED_C) {
+      Serial.println("DS18B20 okunamadi");
+    } else {
+      Serial.printf("Su sicakligi: %.2f C\n", waterTemperature);
+    }
+
+    Serial.printf("TDS cikisi: %lu mV\n",
+                  static_cast<unsigned long>(tdsMillivolts));
+  }
 
   if (now - lastWaterReadMs >= waterIntervalMs) {
     lastWaterReadMs = now;
