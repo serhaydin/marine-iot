@@ -1,134 +1,40 @@
 #include <Arduino.h>
-#include <DHT.h>
 #include <LittleFS.h>
 #include <OneWire.h>
 #include <DallasTemperature.h>
+#include <math.h>
+#include <stdlib.h>
+#include <sys/time.h>
+#include <time.h>
 
-constexpr int waterSensorPin = 34;
-constexpr int dhtPin = 27;
 constexpr int waterTemperaturePin = 25;
-constexpr int tdsPin = 35;
+constexpr int waterLevelPin = 34;
+constexpr int phPin = 33;
+constexpr int turbidityPin = 32;
 constexpr int radioRxPin = 16;
 constexpr int radioTxPin = 17;
 
-constexpr unsigned long nodeId = 1;
-constexpr unsigned long waterIntervalMs = 500;
-constexpr unsigned long recordIntervalMs = 2000;
-constexpr size_t maxPacketBytes = 48;
+constexpr uint32_t sampleIntervalMs = 2000;
+constexpr char logPath[] = "/buoy-packets.log";
 
-constexpr char logPath[] = "/measurements.csv";
-constexpr char csvHeader[] =
-    "node_id,seq,elapsed_ms,water_adc,temperature_c,humidity_pct\n";
+OneWire oneWire(waterTemperaturePin);
+DallasTemperature temperatureSensor(&oneWire);
 
-DHT dht(dhtPin, DHT11);
-OneWire waterTemperatureBus(waterTemperaturePin);
-DallasTemperature waterTemperatureSensor(&waterTemperatureBus);
-unsigned long lastNewSensorReadMs = 0;
-
-unsigned long lastWaterReadMs = 0;
-unsigned long lastRecordMs = 0;
-unsigned long lastSequence = 0;
-
-int waterAdc = 0;
-bool fsMounted = false;
+uint32_t lastSampleMs = 0;
+bool clockReady = false;
 bool loggingReady = false;
 
-bool appendToLog(const char *data, size_t length) {
-  File file = LittleFS.open(logPath, FILE_APPEND);
-  if (!file) {
-    return false;
+uint32_t readModuleMillivolts(int pin) {
+  constexpr uint32_t sampleCount = 16;
+  uint32_t totalMv = 0;
+
+  for (uint32_t i = 0; i < sampleCount; ++i) {
+    totalMv += analogReadMilliVolts(pin);
+    delay(5);
   }
 
-  const size_t written = file.write(
-      reinterpret_cast<const uint8_t *>(data), length);
-  file.close();
-
-  return written == length;
-}
-
-bool prepareLog() {
-  if (!LittleFS.exists(logPath)) {
-    return appendToLog(csvHeader, sizeof(csvHeader) - 1);
-  }
-
-  File file = LittleFS.open(logPath, FILE_READ);
-  if (!file) {
-    return false;
-  }
-
-  const size_t fileSize = file.size();
-  if (fileSize == 0) {
-    file.close();
-    return appendToLog(csvHeader, sizeof(csvHeader) - 1);
-  }
-
-  // Avoid appending a measurement to an incomplete previous row.
-  if (!file.seek(fileSize - 1) || file.read() != '\n' || !file.seek(0)) {
-    Serial.println("ERROR: CSV tail is incomplete. Use DUMP to inspect it.");
-    file.close();
-    return false;
-  }
-
-  while (file.available()) {
-    const String line = file.readStringUntil('\n');
-    unsigned long savedNode = 0;
-    unsigned long savedSequence = 0;
-    char elapsedStart = '\0';
-
-    if (sscanf(line.c_str(), "%lu,%lu,%c",
-               &savedNode, &savedSequence, &elapsedStart) == 3 &&
-        savedNode == nodeId &&
-        elapsedStart >= '0' && elapsedStart <= '9') {
-      lastSequence = savedSequence;
-    }
-  }
-
-  file.close();
-  return true;
-}
-
-void startLogging(bool formatOnMountFailure) {
-  fsMounted = LittleFS.begin(formatOnMountFailure);
-
-  if (!fsMounted) {
-    Serial.println("ERROR: LittleFS mount failed.");
-    Serial.println("For first-time setup on an empty partition, send INIT.");
-    return;
-  }
-
-  loggingReady = prepareLog();
-  if (!loggingReady) {
-    Serial.println("ERROR: Could not prepare measurements.csv.");
-    return;
-  }
-
-  lastRecordMs = millis();
-  Serial.printf("Logging ready. Last saved sequence: %lu\n", lastSequence);
-}
-
-void dumpLog() {
-  if (!fsMounted) {
-    Serial.println("ERROR: LittleFS is unavailable.");
-    return;
-  }
-
-  File file = LittleFS.open(logPath, FILE_READ);
-  if (!file) {
-    Serial.println("ERROR: Could not open measurements.csv.");
-    return;
-  }
-
-  uint8_t buffer[128];
-  while (file.available()) {
-    const size_t count = file.read(buffer, sizeof(buffer));
-    if (count == 0) {
-      break;
-    }
-
-    Serial.write(buffer, count);
-  }
-
-  file.close();
+  // Iki esit direncli bolucu: modul cikisi, GPIO geriliminin iki kati.
+  return (2 * totalMv + sampleCount / 2) / sampleCount;
 }
 
 void handleSerialCommand() {
@@ -140,118 +46,118 @@ void handleSerialCommand() {
   command.trim();
 
   if (command == "DUMP") {
-    dumpLog();
-  } else if (command == "INIT" && !fsMounted) {
-    startLogging(true);
-  }
-}
+    if (!loggingReady) {
+      Serial.println("LittleFS logu kullanilamiyor.");
+      return;
+    }
 
-size_t formatMeasurementPacket(char *packet, size_t capacity,
-                               unsigned long sequence,
-                               unsigned long elapsedMs,
-                               int waterValue,
-                               float temperature,
-                               float humidity) {
-  int length;
+    File file = LittleFS.open(logPath, FILE_READ);
+    if (!file) {
+      Serial.println("Henuz paket kaydi yok.");
+      return;
+    }
 
-  if (isnan(temperature) || isnan(humidity)) {
-    length = snprintf(packet, capacity, "%lu,%lu,%lu,%d,,",
-                      nodeId, sequence, elapsedMs, waterValue);
-  } else {
-    length = snprintf(packet, capacity, "%lu,%lu,%lu,%d,%.1f,%.1f",
-                      nodeId, sequence, elapsedMs, waterValue,
-                      temperature, humidity);
+    uint8_t buffer[128];
+    size_t bytesRead;
+    while ((bytesRead = file.read(buffer, sizeof(buffer))) > 0) {
+      Serial.write(buffer, bytesRead);
+    }
+    file.close();
+    return;
   }
 
-  if (length <= 0 || static_cast<size_t>(length) >= capacity) {
-    return 0;
-  }
+  if (command.startsWith("TIME ")) {
+    const char* value = command.c_str() + 5;
+    char* end = nullptr;
+    const unsigned long long epoch = strtoull(value, &end, 10);
 
-  return static_cast<size_t>(length);
+    if (*value < '0' || *value > '9' || *end != '\0' ||
+        epoch < 1704067200ULL || epoch > UINT32_MAX) {
+      Serial.println("Kullanim: TIME <Unix saniyesi>");
+      return;
+    }
+
+    timeval now = {};
+    now.tv_sec = static_cast<time_t>(epoch);
+    clockReady = settimeofday(&now, nullptr) == 0;
+    Serial.println(clockReady ? "Saat ayarlandi." : "Saat ayarlanamadi.");
+  }
 }
 
 void setup() {
   Serial.begin(115200);
   Serial.setTimeout(100);
 
-  Serial2.begin(57600, SERIAL_8N1, radioRxPin, radioTxPin);
+  // E220: GPIO16 RX, GPIO17 TX, 9600 baud, 8N1.
+  Serial2.begin(9600, SERIAL_8N1, radioRxPin, radioTxPin);
 
-  dht.begin();
-  startLogging(false);
-  waterTemperatureSensor.begin();
-  waterTemperatureSensor.setWaitForConversion(false);
-  analogSetPinAttenuation(tdsPin, ADC_11db);
+  analogSetPinAttenuation(waterLevelPin, ADC_11db);
+  analogSetPinAttenuation(phPin, ADC_11db);
+  analogSetPinAttenuation(turbidityPin, ADC_11db);
 
-  waterTemperatureSensor.requestTemperatures();
-  lastNewSensorReadMs = millis();
+  temperatureSensor.begin();
+  temperatureSensor.setWaitForConversion(false);
+  temperatureSensor.requestTemperatures();
+
+  loggingReady = LittleFS.begin(false);
+  if (!loggingReady) {
+    Serial.println("LittleFS acilamadi. LoRa testi kayitsiz devam edecek.");
+  }
+
+  lastSampleMs = millis();
+  Serial.println("Buoy hazir. Saat icin TIME <Unix saniyesi> gir.");
 }
 
 void loop() {
   handleSerialCommand();
 
-  // Forward the red board's text responses to the USB Serial Monitor.
-  while (Serial2.available() > 0) {
-    Serial.write(static_cast<uint8_t>(Serial2.read()));
+  const uint32_t nowMs = millis();
+  if (nowMs - lastSampleMs < sampleIntervalMs) {
+    return;
+  }
+  lastSampleMs = nowMs;
+
+  const float temperatureC = temperatureSensor.getTempCByIndex(0);
+  temperatureSensor.requestTemperatures();
+
+  if (!isfinite(temperatureC) || temperatureC == DEVICE_DISCONNECTED_C) {
+    Serial.println("DS18B20 okunamadi. Bu olcum gonderilmedi.");
+    return;
   }
 
-  const unsigned long now = millis();
+  const unsigned long measuredAt =
+      clockReady ? static_cast<unsigned long>(time(nullptr)) : 0UL;
+  const long temperatureCentiC = lroundf(temperatureC * 100.0f);
+  const int waterLevelAdc = analogRead(waterLevelPin);
+  const unsigned long phMv = readModuleMillivolts(phPin);
+  const unsigned long turbidityMv = readModuleMillivolts(turbidityPin);
 
-  if (now - lastNewSensorReadMs >= recordIntervalMs) {
-    const float waterTemperature = waterTemperatureSensor.getTempCByIndex(0);
-    const uint32_t tdsMillivolts = analogReadMilliVolts(tdsPin);
+  char packet[96];
+  const int length = snprintf(
+      packet, sizeof(packet),
+      "%lu;4;0,1,%ld;1,2,%d;2,3,%lu;3,4,%lu\n",
+      measuredAt, temperatureCentiC, waterLevelAdc, phMv, turbidityMv);
 
-    waterTemperatureSensor.requestTemperatures();
-    lastNewSensorReadMs = millis();
+  if (length <= 0 || static_cast<size_t>(length) >= sizeof(packet)) {
+    Serial.println("Paket olusturulamadi.");
+    return;
+  }
 
-    if (waterTemperature == DEVICE_DISCONNECTED_C) {
-      Serial.println("DS18B20 okunamadi");
-    } else {
-      Serial.printf("Su sicakligi: %.2f C\n", waterTemperature);
+  const auto* bytes = reinterpret_cast<const uint8_t*>(packet);
+  const size_t packetSize = static_cast<size_t>(length);
+
+  if (loggingReady) {
+    File file = LittleFS.open(logPath, FILE_APPEND);
+    if (!file || file.write(bytes, packetSize) != packetSize) {
+      loggingReady = false;
+      Serial.println("LittleFS yazma hatasi. LoRa testi kayitsiz devam edecek.");
     }
-
-    Serial.printf("TDS cikisi: %lu mV\n",
-                  static_cast<unsigned long>(tdsMillivolts));
+    if (file) {
+      file.close();
+    }
   }
 
-  if (now - lastWaterReadMs >= waterIntervalMs) {
-    lastWaterReadMs = now;
-    waterAdc = analogRead(waterSensorPin);
-  }
-
-  if (!loggingReady || now - lastRecordMs < recordIntervalMs) {
-    return;
-  }
-
-  lastRecordMs = now;
-
-  const float humidity = dht.readHumidity();
-  const float temperature = dht.readTemperature();
-  const unsigned long nextSequence = lastSequence + 1;
-
-  char packet[maxPacketBytes + 1];
-  const size_t packetBytes = formatMeasurementPacket(
-      packet, sizeof(packet), nextSequence, now,
-      waterAdc, temperature, humidity);
-
-  if (packetBytes == 0) {
-    Serial.println("ERROR: Could not format measurement within 48 bytes.");
-    return;
-  }
-
-  // The newline terminates the CSV row and frames the UART message.
-  packet[packetBytes] = '\n';
-
-  if (!appendToLog(packet, packetBytes + 1)) {
-    loggingReady = false;
-    Serial.println("ERROR: CSV write failed. Logging stopped.");
-    return;
-  }
-
-  lastSequence = nextSequence;
-
-  Serial.printf("Paket (%u bayt): ", static_cast<unsigned>(packetBytes));
-  Serial.write(reinterpret_cast<const uint8_t *>(packet), packetBytes);
-  Serial.println();
-
-  Serial2.write(reinterpret_cast<const uint8_t *>(packet), packetBytes + 1);
+  Serial2.write(bytes, packetSize);
+  Serial.print("TX: ");
+  Serial.write(bytes, packetSize);
 }
