@@ -1,6 +1,5 @@
 #include <Arduino.h>
 #include <math.h>
-#include <stdlib.h>
 
 #include "HardwareConfig.h"
 #include "Sensors.h"
@@ -8,37 +7,9 @@
 #include "Radio.h"
 #include "Storage.h"
 #include "Clock.h"
+#include "Commands.h"
 
 uint32_t lastSampleMs = 0;
-
-void handleSerialCommand() {
-  if (!Serial.available()) {
-    return;
-  }
-
-  String command = Serial.readStringUntil('\n');
-  command.trim();
-
-  if (command == "DUMP") {
-    storage::dump(Serial);
-    return;
-  }
-
-  if (command.startsWith("TIME ")) {
-    const char* value = command.c_str() + 5;
-    char* end = nullptr;
-    const unsigned long long epoch = strtoull(value, &end, 10);
-
-    if (*value < '0' || *value > '9' || *end != '\0' ||
-        !buoyClock::isValidEpoch(epoch)) {
-      Serial.println("Kullanim: TIME <Unix saniyesi>");
-      return;
-    }
-
-    const bool success = buoyClock::setEpoch(epoch);
-    Serial.println(success ? "Saat ayarlandi." : "Saat ayarlanamadi.");
-  }
-}
 
 void setup() {
   Serial.begin(hw::usbBaud);
@@ -58,7 +29,7 @@ void setup() {
 }
 
 void loop() {
-  handleSerialCommand();
+  commands::poll();
 
   const uint32_t nowMs = millis();
   if (nowMs - lastSampleMs < hw::sampleIntervalMs) {
