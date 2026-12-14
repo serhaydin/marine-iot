@@ -7,6 +7,7 @@
 
 #include "HardwareConfig.h"
 #include "Sensors.h"
+#include "LegacyPacket.h"
 constexpr char logPath[] = "/buoy-packets.log";
 
 uint32_t lastSampleMs = 0;
@@ -102,9 +103,8 @@ void loop() {
   const unsigned long turbidityMv = sensors::readTurbidityMillivolts();
 
   char packet[96];
-  const int length = snprintf(
+  const int length = packets::formatMeasurement(
       packet, sizeof(packet),
-      "%lu;4;0,1,%ld;1,2,%d;2,3,%lu;3,4,%lu\n",
       measuredAt, temperatureCentiC, waterLevelAdc, phMv, turbidityMv);
 
   if (length <= 0 || static_cast<size_t>(length) >= sizeof(packet)) {
