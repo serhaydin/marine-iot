@@ -1,5 +1,4 @@
 #include <Arduino.h>
-#include <LittleFS.h>
 #include <math.h>
 #include <stdlib.h>
 #include <sys/time.h>
@@ -9,11 +8,10 @@
 #include "Sensors.h"
 #include "LegacyPacket.h"
 #include "Radio.h"
-constexpr char logPath[] = "/buoy-packets.log";
+#include "Storage.h"
 
 uint32_t lastSampleMs = 0;
 bool clockReady = false;
-bool loggingReady = false;
 
 void handleSerialCommand() {
   if (!Serial.available()) {
@@ -24,23 +22,7 @@ void handleSerialCommand() {
   command.trim();
 
   if (command == "DUMP") {
-    if (!loggingReady) {
-      Serial.println("LittleFS logu kullanilamiyor.");
-      return;
-    }
-
-    File file = LittleFS.open(logPath, FILE_READ);
-    if (!file) {
-      Serial.println("Henuz paket kaydi yok.");
-      return;
-    }
-
-    uint8_t buffer[128];
-    size_t bytesRead;
-    while ((bytesRead = file.read(buffer, sizeof(buffer))) > 0) {
-      Serial.write(buffer, bytesRead);
-    }
-    file.close();
+    storage::dump(Serial);
     return;
   }
 
@@ -71,8 +53,7 @@ void setup() {
 
   sensors::begin();
 
-  loggingReady = LittleFS.begin(false);
-  if (!loggingReady) {
+  if (!storage::begin()) {
     Serial.println("LittleFS acilamadi. LoRa testi kayitsiz devam edecek.");
   }
 
@@ -116,15 +97,8 @@ void loop() {
   const auto* bytes = reinterpret_cast<const uint8_t*>(packet);
   const size_t packetSize = static_cast<size_t>(length);
 
-  if (loggingReady) {
-    File file = LittleFS.open(logPath, FILE_APPEND);
-    if (!file || file.write(bytes, packetSize) != packetSize) {
-      loggingReady = false;
-      Serial.println("LittleFS yazma hatasi. LoRa testi kayitsiz devam edecek.");
-    }
-    if (file) {
-      file.close();
-    }
+  if (storage::ready() && !storage::append(bytes, packetSize)) {
+    Serial.println("LittleFS yazma hatasi. LoRa testi kayitsiz devam edecek.");
   }
 
   radio::send(bytes, packetSize);
