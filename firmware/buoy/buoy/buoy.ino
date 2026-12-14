@@ -7,17 +7,10 @@
 #include <sys/time.h>
 #include <time.h>
 
-constexpr int waterTemperaturePin = 25;
-constexpr int waterLevelPin = 34;
-constexpr int phPin = 33;
-constexpr int turbidityPin = 32;
-constexpr int radioRxPin = 16;
-constexpr int radioTxPin = 17;
-
-constexpr uint32_t sampleIntervalMs = 2000;
+#include "HardwareConfig.h"
 constexpr char logPath[] = "/buoy-packets.log";
 
-OneWire oneWire(waterTemperaturePin);
+OneWire oneWire(hw::waterTemperaturePin);
 DallasTemperature temperatureSensor(&oneWire);
 
 uint32_t lastSampleMs = 0;
@@ -85,15 +78,15 @@ void handleSerialCommand() {
 }
 
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(hw::usbBaud);
   Serial.setTimeout(100);
 
   // E220: GPIO16 RX, GPIO17 TX, 9600 baud, 8N1.
-  Serial2.begin(9600, SERIAL_8N1, radioRxPin, radioTxPin);
+  Serial2.begin(hw::radioBaud, SERIAL_8N1, hw::radioRxPin, hw::radioTxPin);
 
-  analogSetPinAttenuation(waterLevelPin, ADC_11db);
-  analogSetPinAttenuation(phPin, ADC_11db);
-  analogSetPinAttenuation(turbidityPin, ADC_11db);
+  analogSetPinAttenuation(hw::waterLevelPin, ADC_11db);
+  analogSetPinAttenuation(hw::phPin, ADC_11db);
+  analogSetPinAttenuation(hw::turbidityPin, ADC_11db);
 
   temperatureSensor.begin();
   temperatureSensor.setWaitForConversion(false);
@@ -112,7 +105,7 @@ void loop() {
   handleSerialCommand();
 
   const uint32_t nowMs = millis();
-  if (nowMs - lastSampleMs < sampleIntervalMs) {
+  if (nowMs - lastSampleMs < hw::sampleIntervalMs) {
     return;
   }
   lastSampleMs = nowMs;
@@ -128,9 +121,9 @@ void loop() {
   const unsigned long measuredAt =
       clockReady ? static_cast<unsigned long>(time(nullptr)) : 0UL;
   const long temperatureCentiC = lroundf(temperatureC * 100.0f);
-  const int waterLevelAdc = analogRead(waterLevelPin);
-  const unsigned long phMv = readModuleMillivolts(phPin);
-  const unsigned long turbidityMv = readModuleMillivolts(turbidityPin);
+  const int waterLevelAdc = analogRead(hw::waterLevelPin);
+  const unsigned long phMv = readModuleMillivolts(hw::phPin);
+  const unsigned long turbidityMv = readModuleMillivolts(hw::turbidityPin);
 
   char packet[96];
   const int length = snprintf(

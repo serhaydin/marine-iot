@@ -1,19 +1,20 @@
 #include <Arduino.h>
+#include "HardwareConfig.h"
 
 unsigned long lastCheck = 0;
 
 void setup() {
-  Serial.begin(115200);
+  Serial.begin(hw::usbBaud);
   delay(1000);
 
   Serial.println("ESP32 START OK");
 
-  Serial2.begin(9600, SERIAL_8N1, 16, 17);
+  Serial2.begin(hw::radioBaud, SERIAL_8N1, hw::radioRxPin, hw::radioTxPin);
   Serial.println("UART2 START OK");
 }
 
 void loop() {
-  if (millis() - lastCheck >= 2000) {
+  if (millis() - lastCheck >= hw::heartbeatIntervalMs) {
     lastCheck = millis();
     Serial.println("Gateway running...");
   }
