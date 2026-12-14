@@ -31,7 +31,7 @@ jobs:
           flags=(-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie)
           for test in "$tests"/*_test.cpp; do
             name=$(basename "$test" .cpp)
-            if [[ "$name" == ascon_kat_test ]]; then continue; fi
+            if [[ "$name" == ascon_kat_test || "$name" == ascon_wrapper_test ]]; then continue; fi
             g++ -std=c++11 "${flags[@]}" -I"$src" "$test" -o "build/host-tests/$name"
             "build/host-tests/$name"
           done
@@ -45,3 +45,5 @@ jobs:
           gcc -std=c99 "${flags[@]}" -c "$vendor/aead.c" -o build/host-tests/ascon.o
           g++ -std=c++11 "${flags[@]}" -I"$vendor" "$tests/ascon_kat_test.cpp" build/host-tests/ascon.o -o build/host-tests/ascon_kat_test
           build/host-tests/ascon_kat_test "$tests/vectors/ascon-aead128.txt"
+          g++ -std=c++11 "${flags[@]}" -I"firmware/libraries/MarineProtocol/src" "$tests/ascon_wrapper_test.cpp" build/host-tests/ascon.o -o build/host-tests/ascon_wrapper_test
+          build/host-tests/ascon_wrapper_test
