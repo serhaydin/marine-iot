@@ -132,9 +132,12 @@ or update trusted receiver state until authentication succeeds.
 
 ## 5. Planned authenticated transport
 
-The intended algorithm is standardized Ascon-AEAD128 (NIST SP 800-232),
-with a 128-bit key, 128-bit nonce and 128-bit authentication tag. No encryption
-or tag verification has been implemented at this revision.
+The algorithm is standardized Ascon-AEAD128 (NIST SP 800-232), with a
+128-bit key, 128-bit nonce and 128-bit authentication tag. The pinned
+reference implementation and bounded `AsconAead.h` wrapper are implemented
+and covered by host CI. `SecurePacket.h` combines the wrapper, context
+builder, header codec, sequence allocator and COBS codec. The live sketches
+still use legacy plaintext; device provisioning and integration remain pending.
 
 The intended nonce layout is 16 bytes:
 
@@ -155,17 +158,33 @@ Keys will be provisioned outside source control with separation by sender/direct
 as required. No real key material belongs in this public repository.
 
 Sequence numbers must not repeat under the same key and nonce context, including
-across resets and power loss. Durable range reservation is planned. Missing,
+across resets and power loss. Durable range reservation and the NVS adapter are implemented; hardware validation remains pending. Missing,
 corrupt or rolled-back state requires a safe recovery or rekeying procedure;
 no automatic counter reset under the same key is permitted. Retries may resend
 identical authenticated bytes, but changed plaintext must use a fresh nonce.
 Counter durability, rollback limitations and provisioning must be tested.
 
+### Authenticated envelope interface
+
+`sealFrame()` takes a locally configured route and directional key, reserves
+one sequence from the outgoing allocator and emits a complete COBS frame.
+Invalid arguments are rejected before allocation. Once allocated, a sequence
+is never returned to the pool. Resend the same frame for a retry.
+`openEnvelope()` takes a raw envelope and a trusted expected route and key.
+It rejects mismatched source, destination and key identifiers, reserved
+sequence values, invalid envelope lengths and authentication failures.
+It releases the header and plaintext only after successful authentication.
+For DATA it enforces the current 23-byte payload length; measurement semantics
+and the remaining control-message payload layouts are separate work.
+An authenticated duplicate can still pass this layer: freshness, replay,
+deduplication, durable storage and ACK handling must follow. Do not trust
+unverified header fields when selecting keys or modifying receiver state.
+
 ## 6. Planned reliability and receiver processing
 
 The measurement ID identifies a logical measurement independently of the outer
 packet sequence. Retransmission or repackaging must preserve that measurement ID.
-A persistent measurement ID allocator is planned, with explicit handling of
+A persistent measurement ID allocator is implemented, with explicit handling of
 exhaustion and node replacement. Source ID and measurement ID are the intended
 basis for deduplication, subject to a defined provisioning lifecycle.
 
@@ -193,5 +212,5 @@ See `firmware/tests/host/` for the individual test programs.
 
 Hardware observations for the legacy implementation are recorded in
 `docs/baseline-test.md` and `docs/modularization-test.md`. The latter leaves DUMP
-and TIME command verification pending. No binary LoRa hardware, cryptographic,
+and TIME command verification pending. No binary LoRa hardware, on-device cryptographic,
 power-loss, long-duration or calibrated sensor acceptance test is claimed here.
