@@ -9,7 +9,7 @@ int main() {
   assert(client.due(now) && client.request(now,b,toShore,buoyKey,wire,sizeof(wire),n) && n==33);
   auto req=raw(Frame(wire,wire+n)); assert(!client.due(now+9999));
   assert(!marineTime::respond(0,g,toShore,buoyKey,toBuoy,shoreKey,req.data(),req.size(),reply,sizeof(reply),m));
-  auto corrupt=req; corrupt.back()^=1;
+  auto corrupt=req; corrupt.at(marinePacket::headerSize)^=1;
   assert(!marineTime::respond(epoch,g,toShore,buoyKey,toBuoy,shoreKey,corrupt.data(),corrupt.size(),reply,sizeof(reply),m));
   assert(marineTime::respond(epoch,g,toShore,buoyKey,toBuoy,shoreKey,req.data(),req.size(),reply,sizeof(reply),m) && m==45);
   auto res=raw(Frame(reply,reply+m)); auto set=[&](uint32_t t){clock=t;return true;};

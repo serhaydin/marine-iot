@@ -24,7 +24,7 @@ int main() {
   Frame second(delivery.data(),delivery.data()+delivery.length()); assert(second!=first);
   assert(!delivery.receiveAck(queue,toBuoy,shoreKey,oldAck.data(),oldAck.size()));
   auto wrongId=raw(ackFrame(g,delivery.sequence(),2)); assert(!delivery.receiveAck(queue,toBuoy,shoreKey,wrongId.data(),wrongId.size()));
-  auto right=raw(ackFrame(g,delivery.sequence(),1)); auto corrupt=right; corrupt.back()^=1;
+  auto right=raw(ackFrame(g,delivery.sequence(),1)); auto corrupt=right; corrupt.at(marinePacket::headerSize + marineControl::ackSize)^=1;
   assert(!delivery.receiveAck(queue,toBuoy,shoreKey,corrupt.data(),corrupt.size()));
   assert(!delivery.receiveAck(queue,toBuoy,otherKey,right.data(),right.size()));
   assert(delivery.receiveAck(queue,toBuoy,shoreKey,right.data(),right.size()) && queue.pending()==1);

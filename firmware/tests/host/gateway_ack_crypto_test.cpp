@@ -7,7 +7,7 @@ int main() {
   Counter bs,gs; marineCounter::SequenceAllocator b(bs),g(gs); assert(b.begin() && g.begin());
   Bytes disk; marineLog::Journal journal(disk,16); assert(journal.begin());
   auto packet=raw(dataFrame(b,1));
-  auto corrupt=packet; corrupt.back()^=1;
+  auto corrupt=packet; corrupt.at(marinePacket::headerSize + marinePayload::size)^=1;
   auto bad=marineGateway::receiveData(journal,toShore,buoyKey,corrupt.data(),corrupt.size());
   assert(bad.acceptance==Acceptance::Invalid && journal.count()==0 && bad.ack.sequence==0);
   uint8_t wire[marinePacket::maxWireSize]; size_t n=99;
