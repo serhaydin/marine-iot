@@ -1,17 +1,15 @@
 #include <Arduino.h>
 #include <math.h>
 #include <stdlib.h>
-#include <sys/time.h>
-#include <time.h>
 
 #include "HardwareConfig.h"
 #include "Sensors.h"
 #include "LegacyPacket.h"
 #include "Radio.h"
 #include "Storage.h"
+#include "Clock.h"
 
 uint32_t lastSampleMs = 0;
-bool clockReady = false;
 
 void handleSerialCommand() {
   if (!Serial.available()) {
@@ -32,15 +30,13 @@ void handleSerialCommand() {
     const unsigned long long epoch = strtoull(value, &end, 10);
 
     if (*value < '0' || *value > '9' || *end != '\0' ||
-        epoch < 1704067200ULL || epoch > UINT32_MAX) {
+        !buoyClock::isValidEpoch(epoch)) {
       Serial.println("Kullanim: TIME <Unix saniyesi>");
       return;
     }
 
-    timeval now = {};
-    now.tv_sec = static_cast<time_t>(epoch);
-    clockReady = settimeofday(&now, nullptr) == 0;
-    Serial.println(clockReady ? "Saat ayarlandi." : "Saat ayarlanamadi.");
+    const bool success = buoyClock::setEpoch(epoch);
+    Serial.println(success ? "Saat ayarlandi." : "Saat ayarlanamadi.");
   }
 }
 
@@ -77,8 +73,7 @@ void loop() {
     return;
   }
 
-  const unsigned long measuredAt =
-      clockReady ? static_cast<unsigned long>(time(nullptr)) : 0UL;
+  const unsigned long measuredAt = buoyClock::now();
   const long temperatureCentiC = lroundf(temperatureC * 100.0f);
   const int waterLevelAdc = sensors::readWaterLevelAdc();
   const unsigned long phMv = sensors::readPhMillivolts();
