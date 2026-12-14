@@ -145,11 +145,14 @@ The intended nonce layout is 16 bytes:
 | 6 | 2 | Destination ID |
 | 8 | 8 | Sequence number |
 
-Multi-byte nonce fields use big-endian encoding. The clear outer header and
-network context will be authenticated as associated data; the exact AAD byte
-layout must be fixed before implementation. Keys will be provisioned outside
-source control with separation by sender/direction as required. No real key
-material belongs in this public repository.
+Multi-byte nonce fields use big-endian encoding. `PacketContext.h` derives
+this nonce from the configured Network ID and the serialized outer header.
+The AAD is exactly 19 bytes: the 4-byte big-endian Network ID followed by the
+15-byte serialized outer header, without COBS framing. Neither the nonce nor
+AAD is separately transmitted. The context builder does not allocate sequence
+numbers, establish authenticity or enforce nonce uniqueness.
+Keys will be provisioned outside source control with separation by sender/direction
+as required. No real key material belongs in this public repository.
 
 Sequence numbers must not repeat under the same key and nonce context, including
 across resets and power loss. Durable range reservation is planned. Missing,
