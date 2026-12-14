@@ -1,0 +1,47 @@
+name: Marine protocol host tests
+
+on:
+  push:
+    branches:
+      - firmware/secure-communication
+    paths:
+      - 'firmware/libraries/MarineProtocol/**'
+      - 'firmware/tests/host/**'
+      - '.github/workflows/host-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run protocol tests with sanitizers
+        shell: bash
+        run: |
+          set -euo pipefail
+          src=firmware/libraries/MarineProtocol/src
+          tests=firmware/tests/host
+          mkdir -p build/host-tests
+          flags=(-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie)
+          for test in "$tests"/*_test.cpp; do
+            name=$(basename "$test" .cpp)
+            if [[ "$name" == ascon_kat_test ]]; then continue; fi
+            g++ -std=c++11 "${flags[@]}" -I"$src" "$test" -o "build/host-tests/$name"
+            "build/host-tests/$name"
+          done
+      - name: Run Ascon known-answer and rejection tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          vendor=firmware/libraries/MarineProtocol/src/vendor/ascon
+          tests=firmware/tests/host
+          flags=(-g -O1 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie -no-pie)
+          gcc -std=c99 "${flags[@]}" -c "$vendor/aead.c" -o build/host-tests/ascon.o
+          g++ -std=c++11 "${flags[@]}" -I"$vendor" "$tests/ascon_kat_test.cpp" build/host-tests/ascon.o -o build/host-tests/ascon_kat_test
+          build/host-tests/ascon_kat_test "$tests/vectors/ascon-aead128.txt"
