@@ -1,34 +1,17 @@
 #include <Arduino.h>
 #include <LittleFS.h>
-#include <OneWire.h>
-#include <DallasTemperature.h>
 #include <math.h>
 #include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
 
 #include "HardwareConfig.h"
+#include "Sensors.h"
 constexpr char logPath[] = "/buoy-packets.log";
-
-OneWire oneWire(hw::waterTemperaturePin);
-DallasTemperature temperatureSensor(&oneWire);
 
 uint32_t lastSampleMs = 0;
 bool clockReady = false;
 bool loggingReady = false;
-
-uint32_t readModuleMillivolts(int pin) {
-  constexpr uint32_t sampleCount = 16;
-  uint32_t totalMv = 0;
-
-  for (uint32_t i = 0; i < sampleCount; ++i) {
-    totalMv += analogReadMilliVolts(pin);
-    delay(5);
-  }
-
-  // Iki esit direncli bolucu: modul cikisi, GPIO geriliminin iki kati.
-  return (2 * totalMv + sampleCount / 2) / sampleCount;
-}
 
 void handleSerialCommand() {
   if (!Serial.available()) {
@@ -84,13 +67,7 @@ void setup() {
   // E220: GPIO16 RX, GPIO17 TX, 9600 baud, 8N1.
   Serial2.begin(hw::radioBaud, SERIAL_8N1, hw::radioRxPin, hw::radioTxPin);
 
-  analogSetPinAttenuation(hw::waterLevelPin, ADC_11db);
-  analogSetPinAttenuation(hw::phPin, ADC_11db);
-  analogSetPinAttenuation(hw::turbidityPin, ADC_11db);
-
-  temperatureSensor.begin();
-  temperatureSensor.setWaitForConversion(false);
-  temperatureSensor.requestTemperatures();
+  sensors::begin();
 
   loggingReady = LittleFS.begin(false);
   if (!loggingReady) {
@@ -110,10 +87,9 @@ void loop() {
   }
   lastSampleMs = nowMs;
 
-  const float temperatureC = temperatureSensor.getTempCByIndex(0);
-  temperatureSensor.requestTemperatures();
+  float temperatureC;
 
-  if (!isfinite(temperatureC) || temperatureC == DEVICE_DISCONNECTED_C) {
+  if (!sensors::readTemperatureC(temperatureC)) {
     Serial.println("DS18B20 okunamadi. Bu olcum gonderilmedi.");
     return;
   }
@@ -121,9 +97,9 @@ void loop() {
   const unsigned long measuredAt =
       clockReady ? static_cast<unsigned long>(time(nullptr)) : 0UL;
   const long temperatureCentiC = lroundf(temperatureC * 100.0f);
-  const int waterLevelAdc = analogRead(hw::waterLevelPin);
-  const unsigned long phMv = readModuleMillivolts(hw::phPin);
-  const unsigned long turbidityMv = readModuleMillivolts(hw::turbidityPin);
+  const int waterLevelAdc = sensors::readWaterLevelAdc();
+  const unsigned long phMv = sensors::readPhMillivolts();
+  const unsigned long turbidityMv = sensors::readTurbidityMillivolts();
 
   char packet[96];
   const int length = snprintf(
