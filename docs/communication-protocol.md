@@ -1,5 +1,10 @@
 # Marine IoT Communication Protocol v1
 
+**Current software status:** stages 7-14 are implemented in the portable
+service layer. See [reliable transport](reliable-transport.md) for the detailed
+recovery, ACK, retry, time and export contracts and [device handoff](secure-device-integration.md)
+for the still-pending physical integration. The wire DATA format is unchanged.
+
 ## 1. Scope and implementation status
 
 This document describes the protocol for the freshwater demonstration with
@@ -23,8 +28,8 @@ Before COBS framing, an envelope consists of:
 | Component | Length (bytes) |
 |---|---:|
 | Outer header | 15 |
-| Ciphertext payload (planned AEAD output) | 0-159 |
-| Authentication tag (planned AEAD output) | 16 |
+| Ciphertext payload | 0-159 |
+| Authentication tag | 16 |
 
 The header layout is implemented in `PacketHeader.h`.
 
@@ -40,13 +45,13 @@ The header layout is implemented in `PacketHeader.h`.
 | Type | Value | Intended purpose |
 |---|---:|---|
 | DATA | 1 | Measurement payload |
-| ACK | 2 | Authenticated delivery acknowledgment (planned) |
-| TIME_REQUEST | 3 | Time synchronization request (planned) |
-| TIME_RESPONSE | 4 | Time synchronization response (planned) |
+| ACK | 2 | Authenticated delivery acknowledgment |
+| TIME_REQUEST | 3 | Time synchronization request |
+| TIME_RESPONSE | 4 | Time synchronization response |
 
 Other type values and protocol versions are rejected by the current header
-codec. Control payload layouts, node ID allocation and key provisioning are
-not yet specified by the implementation. The parser accepts structurally valid
+codec. Control payload layouts are defined in `ControlPayload.h`; node ID allocation
+and actual key provisioning remain device integration tasks. The parser accepts structurally valid
 lengths regardless of packet type; semantic checks must follow authentication.
 
 ## 3. Freshwater measurement payload (profile 1)
@@ -59,7 +64,7 @@ It is intended to become the plaintext input to authenticated encryption.
 | 0 | 4 | Timestamp | Unsigned Unix seconds; zero if unknown |
 | 4 | 4 | Measurement ID | Unsigned 32-bit identifier |
 | 8 | 1 | Sensor profile ID | 1 (freshwater demonstration) |
-| 9 | 1 | Time status | Status byte; semantics to be finalized |
+| 9 | 1 | Time status | 0 unknown, 1 manual, 2 synchronized |
 | 10 | 1 | Temperature status | Sensor status code |
 | 11 | 2 | Temperature | Signed integer, degrees Celsius x 100 |
 | 13 | 1 | Water level status | Sensor status code |
@@ -71,8 +76,9 @@ It is intended to become the plaintext input to authenticated encryption.
 | 22 | 1 | Extension length | Zero in the current implementation |
 
 Unknown profiles, nonzero extension lengths and incorrect payload sizes are
-rejected. The current codec does not validate the semantics of status codes,
-timestamp combinations or sensor values. Future TLV extensions are reserved
+rejected. The structural codec does not validate the semantics of status codes,
+timestamp combinations or sensor values. `MeasurementValidation.h` performs
+these checks in the service layer. Future TLV extensions are reserved
 in the design but are not supported by this version of the codec.
 
 ### Sensor status codes
@@ -130,7 +136,7 @@ and header are to be consumed before the next `push()` call. The data buffer
 must not be retained as durable storage. Do not interpret measurement contents
 or update trusted receiver state until authentication succeeds.
 
-## 5. Planned authenticated transport
+## 5. Authenticated transport
 
 The algorithm is standardized Ascon-AEAD128 (NIST SP 800-232), with a
 128-bit key, 128-bit nonce and 128-bit authentication tag. The pinned
@@ -175,12 +181,12 @@ It rejects mismatched source, destination and key identifiers, reserved
 sequence values, invalid envelope lengths and authentication failures.
 It releases the header and plaintext only after successful authentication.
 For DATA it enforces the current 23-byte payload length; measurement semantics
-and the remaining control-message payload layouts are separate work.
+and control-message payload layouts are checked by the service layer.
 An authenticated duplicate can still pass this layer: freshness, replay,
 deduplication, durable storage and ACK handling must follow. Do not trust
 unverified header fields when selecting keys or modifying receiver state.
 
-## 6. Planned reliability and receiver processing
+## 6. Reliability and receiver processing
 
 The measurement ID identifies a logical measurement independently of the outer
 packet sequence. Retransmission or repackaging must preserve that measurement ID.
@@ -188,7 +194,7 @@ A persistent measurement ID allocator is implemented, with explicit handling of
 exhaustion and node replacement. Source ID and measurement ID are the intended
 basis for deduplication, subject to a defined provisioning lifecycle.
 
-Receiver processing is intended to follow this order:
+The portable receiver follows this order:
 
 1. Extract a complete COBS frame and validate its outer structure.
 2. Check routing/key context and verify the authentication tag.
@@ -197,16 +203,17 @@ Receiver processing is intended to follow this order:
 5. Send an authenticated ACK for a durably accepted measurement; a recognized
    authenticated retransmission can receive another ACK without another insert.
 
-The replay-window policy, ACK payload and retry/backoff behavior will be
-specified with their implementations. An offline queue will preserve unsent
-measurements across link failures. Gateway-driven clock synchronization and
-cloud export are planned. Multi-node coordination and relay routing are outside
-the current wire implementation.
+The replay-window policy, ACK payload, retry/backoff, persistent offline queue,
+clock synchronization and logical CSV export are implemented in the portable
+service layer and specified in [reliable transport](reliable-transport.md).
+Cloud export, physical channel coordination and relay routing remain outside
+the current implementation.
 
 ## 7. Verification status
 
-Host test sources cover payload serialization, measurement quality, outer header
-validation, COBS framing and UART stream parsing. They can be built independently
+Host test sources cover the existing codecs, authentication, durable counters,
+logging/recovery, duplicate and replay handling, offline delivery, ACK/retry,
+time synchronization, export and integrated two-buoy service simulation. They can be built independently
 of Arduino with a C++11 compiler and the library source include directory.
 See `firmware/tests/host/` for the individual test programs.
 

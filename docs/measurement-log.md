@@ -1,16 +1,23 @@
 # Measurement journal record v1
 
+**Implementation update:** `MeasurementJournal.h` and `DurableJournal.h` now
+provide a portable durable journal; `ReceptionLedger.h` uses records as
+sequence receipts and logical CSV export suppresses duplicate measurements.
+See [reliable transport](reliable-transport.md) for the current software
+contract and [device handoff](secure-device-integration.md) for pending
+physical integration. The record format below is unchanged.
+
 ## Scope
 
 `MeasurementLogRecord.h` defines a fixed-size binary record for the gateway's
 accepted freshwater DATA measurements. The codec does not write files. The
-active buoy and gateway sketches are unchanged. The buoy's future offline
+active buoy and gateway sketches are unchanged. The buoy's offline
 queue is a separate lifecycle: it can contain measurements before a sequence
 number is assigned. This record is not intended to replace that queue.
 
 Only DATA that has passed authentication, routing checks, semantic validation
 and the receiver's freshness/deduplication policy may be appended. These
-policies and the durable append operation are separate integration work.
+policies and durable append are implemented in the portable service layer.
 The codec checks structural fields only; it cannot prove that the caller
 performed authentication.
 
@@ -42,10 +49,10 @@ end-of-file from I/O errors. A partial or corrupt tail must not be treated as
 a committed record or silently skipped. Before appending after an interrupted
 write, recovery must establish a safe valid boundary or fail closed. Do not
 format, truncate or erase automatically on an unexpected corruption or
-mount error. Filesystem-specific recovery, capacity limits, retention and
-power-loss tests remain pending. A successful record encode or CRC check is
-not evidence of durable storage. The future ACK path must wait for durable
-acceptance; retries must not create duplicate measurement rows.
+mount error. Portable recovery and capacity checks are implemented. Actual ESP32 filesystem
+validation, retention and power-loss tests remain pending. A successful record encode or CRC check is
+not evidence of durable storage. The ACK path waits for durable acceptance. Fresh sequences for repackaged
+measurements can add receipt records, but not additional logical CSV rows.
 
 At one measurement per buoy every 15 minutes, two buoys generate 192 records
 per day (9,408 bytes/day before filesystem overhead). At the demo interval of
