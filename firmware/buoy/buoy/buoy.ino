@@ -8,6 +8,7 @@
 #include "HardwareConfig.h"
 #include "Sensors.h"
 #include "LegacyPacket.h"
+#include "Radio.h"
 constexpr char logPath[] = "/buoy-packets.log";
 
 uint32_t lastSampleMs = 0;
@@ -66,7 +67,7 @@ void setup() {
   Serial.setTimeout(100);
 
   // E220: GPIO16 RX, GPIO17 TX, 9600 baud, 8N1.
-  Serial2.begin(hw::radioBaud, SERIAL_8N1, hw::radioRxPin, hw::radioTxPin);
+  radio::begin();
 
   sensors::begin();
 
@@ -126,7 +127,7 @@ void loop() {
     }
   }
 
-  Serial2.write(bytes, packetSize);
+  radio::send(bytes, packetSize);
   Serial.print("TX: ");
   Serial.write(bytes, packetSize);
 }

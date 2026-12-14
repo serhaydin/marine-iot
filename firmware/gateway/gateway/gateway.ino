@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "HardwareConfig.h"
+#include "Radio.h"
 
 unsigned long lastCheck = 0;
 
@@ -9,7 +10,7 @@ void setup() {
 
   Serial.println("ESP32 START OK");
 
-  Serial2.begin(hw::radioBaud, SERIAL_8N1, hw::radioRxPin, hw::radioTxPin);
+  radio::begin();
   Serial.println("UART2 START OK");
 }
 
@@ -19,7 +20,7 @@ void loop() {
     Serial.println("Gateway running...");
   }
 
-  while (Serial2.available() > 0) {
-    Serial.write(Serial2.read());
+  while (radio::available() > 0) {
+    Serial.write(radio::readByte());
   }
 }
