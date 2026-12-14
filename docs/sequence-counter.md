@@ -3,7 +3,7 @@
 ## Implementation scope
 
 `SequenceAllocator.h` implements the platform-independent reservation logic.
-The persistent ESP32 NVS store and key provisioning are not yet implemented.
+The ESP32 NVS adapter is implemented; key provisioning and hardware validation remain pending.
 The active sketches still use legacy plaintext communication.
 
 ## Counter contract
@@ -43,5 +43,26 @@ Host tests cover reservation boundaries, restart gaps, failed writes before
 and after simulated persistence, missing state, readback failure, exhaustion
 and 500 deterministic simulated boots. The model assumes a durable backend
 and does not establish real flash atomicity, endurance or rollback resistance.
-ESP32 NVS integration, provisioning and physical power-loss testing remain
+ESP32 NVS hardware validation, provisioning and physical power-loss testing remain
 pending. No production keys are included.
+
+## ESP32 storage adapter
+
+`NvsSequenceStore.h` uses the default initialized NVS partition, namespace
+`marine-sec`, and the uint64 key `seq_hi`. Ordinary reads use a read-only
+handle. Reservation checks the existing mark before opening a writable
+handle, checks it again, writes the increasing value, commits, closes and
+reopens to verify the value. The allocator performs a further readback.
+The adapter never initializes NVS, erases a partition, or provisions a missing
+counter. Provisioning must establish the initial mark only with fresh keys
+or a provably unused nonce domain. One outgoing allocator per node is required;
+the check and update are not an atomic compare-and-swap across writers.
+
+Host tests use a fake NVS API to exercise missing records, invalid marks,
+open/read/write errors, ambiguous commit failures, readback failure, restart
+and exhaustion. These tests do not validate real NVS durability or the ESP32
+Arduino build. Do not erase, clone or roll back the NVS partition while retaining
+an old encryption key. Real device testing and provisioning remain pending.
+
+Espressif API reference:
+https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/storage/nvs_flash.html

@@ -32,7 +32,7 @@ jobs:
           for test in "$tests"/*_test.cpp; do
             name=$(basename "$test" .cpp)
             if [[ "$name" == ascon_kat_test || "$name" == ascon_wrapper_test ]]; then continue; fi
-            g++ -std=c++11 "${flags[@]}" -I"$src" "$test" -o "build/host-tests/$name"
+            g++ -std=c++11 "${flags[@]}" -I"$src" -I"$tests/fakes" "$test" -o "build/host-tests/$name"
             "build/host-tests/$name"
           done
       - name: Run Ascon known-answer and rejection tests
