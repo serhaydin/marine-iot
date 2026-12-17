@@ -1,5 +1,15 @@
 # Secure firmware integration handoff
 
+## Hardware checkpoint (2026-12-17)
+
+The dedicated one-buoy/one-gateway ESP32 bench integration has now passed
+the planned hardware regression scenarios. See
+[secure-hardware-bench-checkpoint.md](secure-hardware-bench-checkpoint.md)
+for measured results and scope, and
+[firmware/bench](../firmware/bench/README.md) for the bench build and test
+workflow. The legacy sketches remain unchanged. The checklist below is
+retained as the integration handoff and remaining field-validation context.
+
 The current `firmware/buoy/buoy` and `firmware/gateway/gateway` sketches still
 implement the validated legacy demo. Do not assume the newly added host-tested
 service layer is flashed or that the ESP32 storage backend is proven. Stage 15
